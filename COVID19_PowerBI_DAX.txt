@@ -1,0 +1,260 @@
+COVID-19 CASE ANALYSIS — POWER BI DAX
+========================================
+
+Expected raw table name:
+    COVID_Data
+
+Columns used from the uploaded notebook:
+    date
+    location
+    new_cases
+    new_deaths
+    total_cases
+    total_deaths
+    weekly_cases
+    weekly_deaths
+    biweekly_cases
+    biweekly_deaths
+
+1) Date Table
+-------------
+DateTable =
+ADDCOLUMNS(
+    CALENDAR(
+        MIN(COVID_Data[date]),
+        MAX(COVID_Data[date])
+    ),
+    "Year", YEAR([Date]),
+    "Month", FORMAT([Date], "MMM"),
+    "Month Number", MONTH([Date]),
+    "Year-Month", FORMAT([Date], "YYYY-MM")
+)
+
+After creating DateTable:
+Model view → DateTable[Date] → COVID_Data[date]
+Set DateTable as the Date table.
+
+2) Core KPI Measures
+--------------------
+Total Cases =
+SUM(COVID_Data[new_cases])
+
+Total Deaths =
+SUM(COVID_Data[new_deaths])
+
+Cumulative Cases =
+MAX(COVID_Data[total_cases])
+
+Cumulative Deaths =
+MAX(COVID_Data[total_deaths])
+
+Case Fatality Rate =
+DIVIDE(
+    [Cumulative Deaths],
+    [Cumulative Cases],
+    0
+)
+
+Format Case Fatality Rate as Percentage.
+
+3) Latest Global Values
+-----------------------
+Latest Date =
+MAX(COVID_Data[date])
+
+Latest Global Cases =
+CALCULATE(
+    MAX(COVID_Data[total_cases]),
+    COVID_Data[location] = "World",
+    COVID_Data[date] = [Latest Date]
+)
+
+Latest Global Deaths =
+CALCULATE(
+    MAX(COVID_Data[total_deaths]),
+    COVID_Data[location] = "World",
+    COVID_Data[date] = [Latest Date]
+)
+
+Latest Global CFR =
+DIVIDE(
+    [Latest Global Deaths],
+    [Latest Global Cases],
+    0
+)
+
+4) Daily / Rolling Measures
+---------------------------
+Daily New Cases =
+SUM(COVID_Data[new_cases])
+
+Daily New Deaths =
+SUM(COVID_Data[new_deaths])
+
+7-Day Avg Cases =
+VAR LastDate = MAX(DateTable[Date])
+RETURN
+AVERAGEX(
+    DATESINPERIOD(
+        DateTable[Date],
+        LastDate,
+        -7,
+        DAY
+    ),
+    CALCULATE([Daily New Cases])
+)
+
+7-Day Avg Deaths =
+VAR LastDate = MAX(DateTable[Date])
+RETURN
+AVERAGEX(
+    DATESINPERIOD(
+        DateTable[Date],
+        LastDate,
+        -7,
+        DAY
+    ),
+    CALCULATE([Daily New Deaths])
+)
+
+5) Country Ranking
+------------------
+Country Rank by Cases =
+RANKX(
+    ALL(COVID_Data[location]),
+    [Cumulative Cases],
+    ,
+    DESC,
+    DENSE
+)
+
+Top 10 Country Flag =
+IF(
+    [Country Rank by Cases] <= 10,
+    1,
+    0
+)
+
+Use Top 10 Country Flag = 1 as a visual-level filter.
+
+6) CFR by Country
+-----------------
+Country CFR =
+DIVIDE(
+    [Cumulative Deaths],
+    [Cumulative Cases],
+    0
+)
+
+High CFR Flag =
+IF(
+    [Country CFR] >= 0.015,
+    1,
+    0
+)
+
+7) Year-over-Year Case Change
+-----------------------------
+Cases Previous Year =
+CALCULATE(
+    [Daily New Cases],
+    DATEADD(DateTable[Date], -1, YEAR)
+)
+
+Cases YoY % =
+DIVIDE(
+    [Daily New Cases] - [Cases Previous Year],
+    [Cases Previous Year],
+    0
+)
+
+8) Peak Daily 7-Day Average
+---------------------------
+Peak 7-Day Avg Cases =
+MAXX(
+    ALL(DateTable[Date]),
+    [7-Day Avg Cases]
+)
+
+Peak Date =
+VAR PeakValue = [Peak 7-Day Avg Cases]
+RETURN
+CALCULATE(
+    MIN(DateTable[Date]),
+    FILTER(
+        ALL(DateTable[Date]),
+        [7-Day Avg Cases] = PeakValue
+    )
+)
+
+9) Latest 14-Day Trend Indicator
+--------------------------------
+Recent 14-Day Avg Cases =
+VAR LastDate = MAX(DateTable[Date])
+RETURN
+AVERAGEX(
+    DATESINPERIOD(
+        DateTable[Date],
+        LastDate,
+        -14,
+        DAY
+    ),
+    CALCULATE([Daily New Cases])
+)
+
+Previous 14-Day Avg Cases =
+VAR LastDate = MAX(DateTable[Date]) - 14
+RETURN
+AVERAGEX(
+    DATESINPERIOD(
+        DateTable[Date],
+        LastDate,
+        -14,
+        DAY
+    ),
+    CALCULATE([Daily New Cases])
+)
+
+14-Day Trend % =
+DIVIDE(
+    [Recent 14-Day Avg Cases] - [Previous 14-Day Avg Cases],
+    [Previous 14-Day Avg Cases],
+    0
+)
+
+10) Recommended Power BI visuals
+--------------------------------
+Page 1 — Executive Overview
+• KPI Cards:
+  Latest Global Cases
+  Latest Global Deaths
+  Latest Global CFR
+  Peak 7-Day Avg Cases
+• Line chart:
+  DateTable[Date] vs 7-Day Avg Cases and 7-Day Avg Deaths
+• Bar chart:
+  Country vs Cumulative Cases; filter Top 10 Country Flag = 1
+• Table:
+  Country, Cumulative Cases, Cumulative Deaths, Country CFR
+• Slicers:
+  Date, Country
+
+Page 2 — Country Analysis
+• Line chart: Date vs Cumulative Cases
+• Line chart: Date vs 7-Day Avg Cases
+• Bar chart: Country CFR
+• Matrix: Country, Cases, Deaths, CFR, Rank
+
+Page 3 — Mortality & Forecast
+• Line chart: Date vs Global CFR
+• Line chart: Date vs 7-Day Avg Cases
+• KPI: 14-Day Trend %
+• Optional forecast table imported from the Python notebook
+  (Power BI DAX alone is not a direct replacement for the notebook's
+   log-linear regression forecast.)
+
+IMPORTANT:
+The uploaded notebook reports a 14-day forecast using log-linear
+regression on the most recent 42 days. For an exact match to that
+forecast, import the notebook's forecast_df as a separate table rather
+than trying to reproduce the regression only with basic DAX.
